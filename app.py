@@ -8,13 +8,26 @@ import yfinance as yf
 st.set_page_config(page_title='Stage Scanner Privado', layout='wide')
 st.title('Stage Scanner | Weinstein + SATA equivalente')
 st.caption('Uso personal. Indicador propio, NO es el SATA oficial de Stage Analysis. Datos de Yahoo Finance mediante yfinance, servicio no oficial.')
-password = os.environ.get('SCANNER_PASSWORD', '')
-if password:
-    entered = st.text_input('Clave privada', type='password')
-    if entered != password:
-        st.stop()
-else:
-    st.warning('Sin contraseña configurada: usar únicamente en tu equipo, no publicar esta aplicación.')
+# Protección de acceso al escáner
+try:
+    password = st.secrets.get("SCANNER_PASSWORD", "")
+except Exception:
+    password = ""
+
+if not password:
+    st.error("Acceso bloqueado: falta configurar la contraseña.")
+    st.stop()
+
+entered = st.text_input("Clave privada", type="password")
+
+if not entered:
+    st.stop()
+
+import hmac
+
+if not hmac.compare_digest(entered, password):
+    st.error("Contraseña incorrecta.")
+    st.stop()
 
 st.sidebar.header('Universo de acciones')
 st.sidebar.caption('Introduce tickers NYSE/Nasdaq separados por coma. No se afirma cobertura total del mercado.')
