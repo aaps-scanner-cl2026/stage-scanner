@@ -149,7 +149,17 @@ def evaluate(sym, w, d, bench, weeks, ext, sw, ew):
     risk = (activation - stop) / activation * 100 if activation > stop > 0 else np.nan
     target = activation + 2 * (activation - stop) if np.isfinite(risk) else np.nan
     br = (target - activation) / (activation - stop) if np.isfinite(risk) else np.nan
-    entry_confirmed = all([price > avg, slope > 0, strength > 0, score >= 7, breakout, volratio >= 1.5, distance <= 15, np.isfinite(risk)])
+    entry_checks = {
+        "Precio sobre MM30": price > avg,
+        "Pendiente MM30 positiva": slope > 0,
+        "Mansfield RS positiva": strength > 0,
+        "SATA equivalente >= 7/10": score >= 7,
+        "Ruptura de resistencia 26 semanas": breakout,
+        "Volumen relativo >= 1.5": volratio >= 1.5,
+        "Distancia MM30 <= 15%": distance <= 15,
+    }
+    fulfilled = sum(bool(x) for x in entry_checks.values())
+    entry_confirmed = fulfilled == 7 and np.isfinite(risk)
     if distance > 15:
         signal = "🔵 Esperar retroceso"
     elif entry_confirmed:
@@ -177,6 +187,7 @@ def evaluate(sym, w, d, bench, weeks, ext, sw, ew):
         "Objetivo técnico USD": round(target, 2) if np.isfinite(target) else None,
         "Momentum 12 sem %": round(momentum, 2), "Alertas": ", ".join(alerts) if alerts else "Sin alerta",
         "Criterios SATA": {k: bool(s.iloc[-1]) for k, s in checks.items()},
+        "Criterios de entrada": entry_checks, "Criterios cumplidos": f"{fulfilled}/7",
         "Cierre semanal": str(w.index[-1].date()), "Cierre diario": str(d.index[-1].date()),
     }
     row = {
@@ -184,7 +195,7 @@ def evaluate(sym, w, d, bench, weeks, ext, sw, ew):
         "SATA semanal": f"{score}/10" + (" 🟢 Cruce" if sata_recent else (" 🟡 >6" if score > 6 else "")),
         "EMA 21/50 diaria": "🟢 Cruce" if ema_recent else ("🟡 Alcista" if ema_up else "🔴 Bajista"),
         "Confluencia": confluence, "Distancia MM30 %": round(distance, 2),
-        "Señal de entrada": signal, "Activación USD": round(activation, 2),
+        "Señal de entrada": signal, "Criterios cumplidos": ("🟢" if fulfilled == 7 else "🟡" if fulfilled >= 5 else "🟠" if fulfilled >= 3 else "🔴") + f" {fulfilled}/7", "Activación USD": round(activation, 2),
         "Beneficio/Riesgo": round(br, 2) if np.isfinite(br) else None,
     }
     return row, detail, sata_recent and ema_recent
@@ -242,7 +253,9 @@ if run:
             if len(result):
                 selected = st.selectbox("Selecciona un instrumento", result["Símbolo"].tolist())
                 detail = details[selected]
-                st.write({k:v for k,v in detail.items() if k != "Criterios SATA"})
+                st.write({k:v for k,v in detail.items() if k not in ("Criterios SATA", "Criterios de entrada")})
+                st.subheader("Los 7 criterios de entrada")
+                st.write({k: "✅ Cumple" if v else "❌ Pendiente" for k,v in detail["Criterios de entrada"].items()})
                 st.subheader("Los 10 criterios del SATA equivalente")
                 st.write({k: "Cumple" if v else "No cumple" for k,v in detail["Criterios SATA"].items()})
                 st.caption("Activación: resistencia previa +0,1%. Stop: menor entre MM30 y mínimo de 5 semanas. Objetivo ilustrativo: 2R; B/R resultante es 2 por construcción, no una proyección independiente.")
