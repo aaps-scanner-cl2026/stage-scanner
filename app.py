@@ -228,6 +228,61 @@ def analyze(sym, w, d, benchmark, weeks, ext, sata_window, ema_window):
     }
     return row, detail, double
 
+def alignment_history(sym, full_daily, spy_daily, weeks, ext, sata_window, ema_window, sessions=100):
+    """Recalculate each historical close without using subsequent daily or weekly bars.
+
+    The alignment is SATA recent + bullish EMA still valid + ADX + RSI + weekly trend.
+    A new alignment is a False->True transition, not the date of an individual cross.
+    """
+    dates = full_daily.index[-sessions:]
+    records = []
+    for date in dates:
+        d = full_daily.loc[:date]
+        bd = spy_daily.loc[:date]
+        if len(d)<260 or len(bd)<260:
+            continue
+        w = weekly_closed(d, date.date())
+        bw = weekly_closed(bd, date.date())
+        if len(w)<65 or len(bw)<65:
+            continue
+        try:
+            outcome = analyze(sym, w, d, bw, weeks, ext, sata_window, ema_window)
+            if outcome is None:
+                continue
+            detail = outcome[1]
+            records.append({
+                'Fecha':date.date(),
+                'Alineación':bool(detail['Alineación alcista vigente']),
+                'Cruce EMA reciente':bool(detail['Cruce EMA vigente y reciente']),
+                'SATA':bool(detail['Criterios EMA vigente'][f'Cruce SATA >6 (últimas {sata_window} semanas)']),
+                'ADX':bool(next(v for k,v in detail['Criterios EMA vigente'].items() if k.startswith('ADX'))),
+                'RSI':bool(next(v for k,v in detail['Criterios EMA vigente'].items() if k.startswith('RSI'))),
+                'Tendencia':bool(next(v for k,v in detail['Criterios EMA vigente'].items() if k.startswith('Tendencia'))),
+                'EMA vigente':bool(detail['EMA alcista vigente']),
+            })
+        except (ValueError, KeyError, IndexError, TypeError):
+            continue
+    if not records:
+        return pd.DataFrame(), 'Sin historial suficiente', None, None
+    history = pd.DataFrame(records)
+    prior = history['Alineación'].shift(1)
+    history['Evento'] = np.where(history['Alineación'] & prior.eq(False), '🟢 Primera alineación',
+                          np.where(~history['Alineación'] & prior.eq(True), '🔴 Invalidación', ''))
+    transitions = history.loc[history['Evento']!='']
+    last_event = transitions.iloc[-1] if len(transitions) else None
+    if history['Alineación'].iloc[-1]:
+        if last_event is not None and last_event['Evento']=='🟢 Primera alineación':
+            event_date = last_event['Fecha']
+            age = len(history.loc[history['Fecha']>event_date])
+            status = '🟢 Nueva alineación' if age<ema_window else '🟡 Alineación vigente'
+        else:
+            event_date = None
+            status = '🟡 Alineación ya activa al inicio del historial revisado'
+    else:
+        event_date = last_event['Fecha'] if last_event is not None else None
+        status = '🔴 Alineación invalidada' if last_event is not None and last_event['Evento']=='🔴 Invalidación' else 'Sin alineación detectada'
+    return history, status, event_date, last_event['Evento'] if last_event is not None else None
+
 st.info('Universo manual de NYSE, Nasdaq y ETF; el listado automático completo aún no está implementado.')
 if not run:
     st.info('Ingresa símbolos y pulsa «Actualizar análisis». Hasta 100 símbolos por lote.')
@@ -322,6 +377,23 @@ else:
             st.write(f"**EMA 21/50:** {'🟢 Cruce reciente' if detail['Cruce EMA vigente y reciente'] else ('🟡 Alcista vigente' if detail['EMA alcista vigente'] else '🔴 Sin cruce alcista vigente')} | Sesiones desde cruce alcista: {detail['Sesiones desde último cruce EMA alcista'] if detail['Sesiones desde último cruce EMA alcista'] is not None else 'No detectado'}")
             st.dataframe(pd.DataFrame([{'Criterio':k,'Estado':'✅ Cumple' if v else '❌ Pendiente'} for k,v in detail['Criterios EMA vigente'].items()]), use_container_width=True, hide_index=True)
             st.caption('Se distingue señal temprana reciente de alineación alcista vigente. Solo la primera es una nueva señal; la segunda es seguimiento. No se exige ruptura ni volumen 1,5. MM30 sigue siendo advertencia de riesgo.')
+            st.subheader('📅 Primera alineación histórica de los cinco criterios')
+            st.caption('Se reconstruye cada cierre diario con la última semana terminada, sin utilizar velas posteriores. Alineación: SATA reciente + EMA alcista vigente + ADX + RSI + tendencia. Una alineación vigente no equivale a una recomendación de compra.')
+            history, state, first_date, last_event = alignment_history(sym, daily[sym], daily['SPY'], lookback, extension, sata_window, ema_window)
+            st.write(f'**Estado histórico:** {state}')
+            st.write(f"**Fecha del último cambio detectado:** {first_date if first_date else 'No identificada dentro del período revisado'}")
+            if len(history):
+                events = history[history['Evento']!='']
+                if len(events):
+                    st.dataframe(events[['Fecha','Evento','SATA','EMA vigente','ADX','RSI','Tendencia']].tail(12), use_container_width=True, hide_index=True)
+                else:
+                    st.info('No se identificaron cambios de alineación en las sesiones examinadas.')
+                key_dates = [datetime(2026,12,18).date(), datetime(2026,12,21).date()]
+                comparison = history[history['Fecha'].isin(key_dates)]
+                if len(comparison):
+                    st.markdown('**Comprobación de PLTR: 18 y 21 de diciembre de 2026**' if sym=='PLTR' else '**Fechas de referencia: 18 y 21 de diciembre de 2026**')
+                    st.dataframe(comparison[['Fecha','Alineación','Cruce EMA reciente','SATA','EMA vigente','ADX','RSI','Tendencia','Evento']], use_container_width=True, hide_index=True)
+            st.caption('La primera fecha identificada está limitada al período reconstruido. Yahoo Finance y el SATA heurístico pueden diferir de TradingView; los datos ajustados pueden cambiar retrospectivamente.')
             st.subheader('🔵 Modalidad B: entrada por ruptura')
             if detail['Entrada por ruptura']:
                 st.success('Siete criterios cumplidos')
@@ -351,3 +423,4 @@ if errors:
     with st.expander(f'Sin datos o errores ({len(errors)})'):
         st.write(errors)
 st.caption('Las señales se calculan con datos ajustados de Yahoo Finance y pueden diferir de TradingView. Los indicadores ADX y RSI usan suavizado Wilder aproximado. No garantiza rentabilidad.')
+
