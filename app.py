@@ -298,11 +298,17 @@ else:
             else:
                 st.success(f'Distancia dentro del límite. Margen: {limit-dist:.2f} puntos porcentuales.')
             st.subheader('🟢 Modalidad A: entrada temprana')
-            st.success('Condiciones cumplidas') if detail['Entrada temprana'] else st.info('Condiciones aún no alineadas')
+            if detail['Entrada temprana']:
+                st.success('Condiciones cumplidas')
+            else:
+                st.info('Condiciones aún no alineadas')
             st.dataframe(pd.DataFrame([{'Criterio':k,'Estado':'✅ Cumple' if v else '❌ Pendiente'} for k,v in detail['Criterios tempranos'].items()]), use_container_width=True, hide_index=True)
             st.caption('Se requieren ambos cruces recientes y vigentes, ADX, RSI y tendencia semanal. No se exige ruptura ni volumen 1,5. La distancia MM30 es una advertencia de riesgo.')
             st.subheader('🔵 Modalidad B: entrada por ruptura')
-            st.success('Siete criterios cumplidos') if detail['Entrada por ruptura'] else st.info('Criterios pendientes')
+            if detail['Entrada por ruptura']:
+                st.success('Siete criterios cumplidos')
+            else:
+                st.info('Criterios pendientes')
             st.dataframe(pd.DataFrame([{'Criterio':k,'Estado':'✅ Cumple' if v else '❌ Pendiente'} for k,v in detail['Criterios de entrada'].items()]), use_container_width=True, hide_index=True)
             pending = [k for k,v in detail['Criterios de entrada'].items() if not v]
             if pending:
