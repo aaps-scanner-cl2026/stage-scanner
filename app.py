@@ -339,7 +339,7 @@ else:
     if only_double:
         results = results[results['Símbolo'].isin(doubles)]
     if mode_filter!='Todas':
-        key = 'Entrada temprana' if mode_filter=='Temprana' else 'Entrada por ruptura'
+        key = 'Alineación alcista vigente' if mode_filter=='Temprana' else 'Entrada por ruptura'
         results = results[results['Símbolo'].map(lambda s:details[s][key])]
     st.metric('Instrumentos mostrados', len(results))
     tabs = st.tabs(['🏆 Ranking general','⭐ Cruces SATA + EMA','🟢 Entradas confirmadas','🔍 Análisis individual','📅 Historial semanal'])
@@ -370,20 +370,20 @@ else:
                 st.warning(f'Extensión excedida por {dist-limit:.2f} puntos porcentuales. Con MM30 constante, el precio tendría que bajar aproximadamente USD {max(0,current_price-max_price):.2f} hasta USD {max_price:.2f}. La MM30 cambia cada semana. Esta alerta no bloquea la modalidad temprana.')
             else:
                 st.success(f'Distancia dentro del límite. Margen: {limit-dist:.2f} puntos porcentuales.')
-            st.subheader('🟢 Modalidad A: entrada temprana')
-            if detail['Entrada temprana']:
-                st.success('Cruce reciente y condiciones cumplidas')
+            st.subheader('🟢 Modalidad A: primera alineación de cinco criterios')
+            history, state, first_date, last_event = alignment_history(sym, daily[sym], daily['SPY'], lookback, extension, sata_window, ema_window)
+            if detail['Alineación alcista vigente']:
+                if state.startswith('🟢'):
+                    st.success(f'Nueva alineación técnica: {first_date}. No implica compra segura.')
+                else:
+                    st.warning(f'Alineación alcista vigente. Primera fecha del episodio actual: {first_date or "No identificada"}.')
             else:
-                st.info('Condiciones aún no alineadas')
-            st.dataframe(pd.DataFrame([{'Criterio':k,'Estado':'✅ Cumple' if v else '❌ Pendiente'} for k,v in detail['Criterios tempranos'].items()]), use_container_width=True, hide_index=True)
-            if detail['Alineación alcista vigente'] and not detail['Entrada temprana']:
-                st.warning('🟡 Configuración alcista vigente: EMA 21/50 sigue alcista, pero el cruce no es reciente. Esto NO es una nueva señal de entrada.')
-            st.write(f"**EMA 21/50:** {'🟢 Cruce reciente' if detail['Cruce EMA vigente y reciente'] else ('🟡 Alcista vigente' if detail['EMA alcista vigente'] else '🔴 Sin cruce alcista vigente')} | Sesiones desde cruce alcista: {detail['Sesiones desde último cruce EMA alcista'] if detail['Sesiones desde último cruce EMA alcista'] is not None else 'No detectado'}")
+                st.info('Los cinco criterios todavía no están alineados.')
             st.dataframe(pd.DataFrame([{'Criterio':k,'Estado':'✅ Cumple' if v else '❌ Pendiente'} for k,v in detail['Criterios EMA vigente'].items()]), use_container_width=True, hide_index=True)
-            st.caption('ADX 10/11: mínimo 20 y +DI sobre -DI; el aumento a 3 sesiones se informa por separado. Nivel 35 es referencia, no condición obligatoria. RSI >50 es obligatorio; su aumento se informa por separado. Se distingue señal temprana reciente de alineación alcista vigente. Solo la primera es una nueva señal; la segunda es seguimiento. No se exige ruptura ni volumen 1,5. MM30 sigue siendo advertencia de riesgo.')
+            st.write(f"**Último cruce EMA alcista:** {detail['Fecha cruce EMA alcista'] or 'No detectado'} | **Sesiones transcurridas:** {detail['Sesiones desde último cruce EMA alcista'] if detail['Sesiones desde último cruce EMA alcista'] is not None else 'No detectado'} | **Dentro de {ema_window} sesiones:** {'Sí' if detail['Cruce EMA vigente y reciente'] else 'No'}")
+            st.caption('El cruce EMA reciente es informativo y no bloquea la alineación. La fecha principal es cuando coinciden SATA reciente, EMA alcista vigente, ADX 10/11, RSI >50 y tendencia semanal. La MM30 sigue siendo advertencia de riesgo.')
             st.subheader('📅 Primera alineación histórica de los cinco criterios')
             st.caption('Se reconstruye cada cierre diario con la última semana terminada, sin utilizar velas posteriores. Alineación: SATA reciente + EMA alcista vigente + ADX + RSI + tendencia. Una alineación vigente no equivale a una recomendación de compra.')
-            history, state, first_date, last_event = alignment_history(sym, daily[sym], daily['SPY'], lookback, extension, sata_window, ema_window)
             st.write(f'**Estado histórico:** {state}')
             st.write(f"**Fecha del último cambio detectado:** {first_date if first_date else 'No identificada dentro del período revisado'}")
             if len(history):
