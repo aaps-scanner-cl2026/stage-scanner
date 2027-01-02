@@ -129,7 +129,8 @@ def analyze(sym, w, d, benchmark, weeks, ext, sata_window, ema_window):
     up_age, up_date = last_cross(ema21, ema50, 'up')
     down_age, down_date = last_cross(ema21, ema50, 'down')
     ema_up = bool(pd.notna(ema21.iloc[-1]) and pd.notna(ema50.iloc[-1]) and ema21.iloc[-1]>ema50.iloc[-1])
-    ema_recent = bool(ema_up and up_age is not None and up_age<ema_window and (down_age is None or up_age<down_age))
+    ema_valid = bool(ema_up and up_age is not None and (down_age is None or up_age<down_age))
+    ema_recent = bool(ema_valid and up_age<ema_window)
     down_recent = bool(not ema_up and down_age is not None and down_age<ema_window and (up_age is None or down_age<up_age))
     ema_label = '🟢 Cruce alcista' if ema_recent else ('🟡 Alcista' if ema_up else ('🔴 Cruce bajista' if down_recent else '🔴 Bajista'))
     double = sata_recent and ema_recent
@@ -152,7 +153,13 @@ def analyze(sym, w, d, benchmark, weeks, ext, sata_window, ema_window):
         'RSI >50 y aumentando (3 sesiones)':rsi_ok,
         'Tendencia semanal favorable (MM30 y Mansfield)':trend_ok,
     }
-    early_confirmed = all(early_checks.values())
+    early_recent = all(early_checks.values())
+    # Secondary alignment: EMA bullish but its cross is older than the recent window.
+    early_checks_valid = dict(early_checks)
+    early_checks_valid.pop(f'Cruce EMA 21/50 (últimas {ema_window} sesiones)')
+    early_checks_valid['EMA 21/50 alcista vigente (cruce no necesariamente reciente)'] = ema_valid
+    early_valid = all(early_checks_valid.values())
+    early_confirmed = early_recent or early_valid
     breakout_checks = {
         'Precio sobre MM30':price>avg,
         'Pendiente MM30 positiva':slope>0,
@@ -168,10 +175,14 @@ def analyze(sym, w, d, benchmark, weeks, ext, sata_window, ema_window):
     risk = (activation-stop)/activation*100 if activation>stop>0 else np.nan
     target = activation+2*(activation-stop) if np.isfinite(risk) else np.nan
     breakout_confirmed = fulfilled==7 and np.isfinite(risk)
-    if early_confirmed and breakout_confirmed:
-        signal = '🟢 Temprana + ruptura'
-    elif early_confirmed:
-        signal = '🟢 Entrada temprana'
+    if early_recent and breakout_confirmed:
+        signal = '🟢 Temprana reciente + ruptura'
+    elif early_recent:
+        signal = '🟢 Entrada temprana reciente'
+    elif early_valid and breakout_confirmed:
+        signal = '🟡 Alcista vigente + ruptura'
+    elif early_valid:
+        signal = '🟡 Alcista vigente (vigilar entrada)'
     elif breakout_confirmed:
         signal = '🔵 Entrada por ruptura'
     elif dist>ext:
@@ -182,7 +193,7 @@ def analyze(sym, w, d, benchmark, weeks, ext, sata_window, ema_window):
         signal = '🟡 Entrada en vigilancia'
     else:
         signal = '🔴 Sin entrada'
-    group = 'A · Confirmadas' if (early_confirmed or breakout_confirmed) else ('C · Formación' if sata_recent or ema_recent else ('B · Próximas' if signal.startswith(('🟡','🟠')) else 'D · Esperar'))
+    group = 'A · Confirmadas' if (early_recent or breakout_confirmed) else ('C · Formación' if sata_recent or ema_recent else ('B · Próximas' if signal.startswith(('🟡','🟠')) else 'D · Esperar'))
     color = '🟢' if fulfilled==7 else '🟡' if fulfilled>=5 else '🟠' if fulfilled>=3 else '🔴'
     row = {
         'Símbolo':sym, 'Precio USD':round(price,2), 'Weinstein':category,
@@ -205,12 +216,15 @@ def analyze(sym, w, d, benchmark, weeks, ext, sata_window, ema_window):
         'Objetivo teórico 2R USD':round(target,2) if np.isfinite(target) else None,
         'Último cierre diario':str(d.index[-1].date()), 'Último cierre semanal':str(w.index[-1].date()),
         'Criterios de entrada':breakout_checks, 'Criterios tempranos':early_checks,
+        'Criterios EMA vigente':early_checks_valid,
         'Criterios SATA':{k:bool(series.iloc[-1]) for k,series in sata_checks.items()},
         'Fecha cruce SATA alcista':sata_date, 'Fecha cruce SATA bajista':sata_down_date,
         'Fecha cruce EMA alcista':up_date, 'Fecha cruce EMA bajista':down_date,
         'Cruce SATA vigente y reciente':sata_recent, 'Cruce EMA vigente y reciente':ema_recent,
         'Distancia MM30 exacta':dist, 'Límite MM30':ext,
-        'Entrada temprana':early_confirmed, 'Entrada por ruptura':breakout_confirmed,
+        'Entrada temprana':early_recent, 'Alineación alcista vigente':early_valid,
+        'EMA alcista vigente':ema_valid, 'Sesiones desde último cruce EMA alcista':up_age,
+        'Entrada por ruptura':breakout_confirmed,
     }
     return row, detail, double
 
@@ -299,11 +313,15 @@ else:
                 st.success(f'Distancia dentro del límite. Margen: {limit-dist:.2f} puntos porcentuales.')
             st.subheader('🟢 Modalidad A: entrada temprana')
             if detail['Entrada temprana']:
-                st.success('Condiciones cumplidas')
+                st.success('Cruce reciente y condiciones cumplidas')
             else:
                 st.info('Condiciones aún no alineadas')
             st.dataframe(pd.DataFrame([{'Criterio':k,'Estado':'✅ Cumple' if v else '❌ Pendiente'} for k,v in detail['Criterios tempranos'].items()]), use_container_width=True, hide_index=True)
-            st.caption('Se requieren ambos cruces recientes y vigentes, ADX, RSI y tendencia semanal. No se exige ruptura ni volumen 1,5. La distancia MM30 es una advertencia de riesgo.')
+            if detail['Alineación alcista vigente'] and not detail['Entrada temprana']:
+                st.warning('🟡 Configuración alcista vigente: EMA 21/50 sigue alcista, pero el cruce no es reciente. Esto NO es una nueva señal de entrada.')
+            st.write(f"**EMA 21/50:** {'🟢 Cruce reciente' if detail['Cruce EMA vigente y reciente'] else ('🟡 Alcista vigente' if detail['EMA alcista vigente'] else '🔴 Sin cruce alcista vigente')} | Sesiones desde cruce alcista: {detail['Sesiones desde último cruce EMA alcista'] if detail['Sesiones desde último cruce EMA alcista'] is not None else 'No detectado'}")
+            st.dataframe(pd.DataFrame([{'Criterio':k,'Estado':'✅ Cumple' if v else '❌ Pendiente'} for k,v in detail['Criterios EMA vigente'].items()]), use_container_width=True, hide_index=True)
+            st.caption('Se distingue señal temprana reciente de alineación alcista vigente. Solo la primera es una nueva señal; la segunda es seguimiento. No se exige ruptura ni volumen 1,5. MM30 sigue siendo advertencia de riesgo.')
             st.subheader('🔵 Modalidad B: entrada por ruptura')
             if detail['Entrada por ruptura']:
                 st.success('Siete criterios cumplidos')
@@ -319,9 +337,9 @@ else:
                 {'Indicador':'EMA 21/50 diaria','Último alcista':detail['Fecha cruce EMA alcista'] or 'No detectado','Último bajista':detail['Fecha cruce EMA bajista'] or 'No detectado','Alcista reciente vigente':'✅ Sí' if detail['Cruce EMA vigente y reciente'] else '❌ No'},
             ]
             st.dataframe(pd.DataFrame(crossing), use_container_width=True, hide_index=True)
-            st.caption(f'Cruce SATA: {sata_window} semanas; EMA: {ema_window} sesiones. Cruces bajistas posteriores invalidan cruces alcistas. Los cruces SATA equivalentes pueden diferir de TradingView.')
+            st.caption(f'Cruce SATA: {sata_window} semanas; EMA reciente: {ema_window} sesiones. Cruces bajistas posteriores invalidan cruces alcistas. Los cruces SATA equivalentes pueden diferir de TradingView.')
             st.subheader('Otros datos técnicos')
-            hidden = {'Criterios de entrada','Criterios tempranos','Criterios SATA','Fecha cruce SATA alcista','Fecha cruce SATA bajista','Fecha cruce EMA alcista','Fecha cruce EMA bajista','Cruce SATA vigente y reciente','Cruce EMA vigente y reciente','Distancia MM30 exacta','Límite MM30','Entrada temprana','Entrada por ruptura'}
+            hidden = {'Criterios EMA vigente','Criterios de entrada','Criterios tempranos','Criterios SATA','Fecha cruce SATA alcista','Fecha cruce SATA bajista','Fecha cruce EMA alcista','Fecha cruce EMA bajista','Cruce SATA vigente y reciente','Cruce EMA vigente y reciente','Distancia MM30 exacta','Límite MM30','Entrada temprana','Entrada por ruptura','Alineación alcista vigente','EMA alcista vigente'}
             st.write({k:v for k,v in detail.items() if k not in hidden})
             st.subheader('Los 10 criterios del SATA equivalente')
             st.write({k:'✅ Cumple' if v else '❌ No cumple' for k,v in detail['Criterios SATA'].items()})
