@@ -138,7 +138,8 @@ def analyze(sym, w, d, benchmark, weeks, ext, sata_window, ema_window):
     confluence = '⭐⭐⭐ Doble cruce' if double else ('⭐⭐ Alcista' if score>6 and ema_up else ('⭐ Vigilancia' if sata_recent or ema_recent else 'Sin confluencia'))
     rsi, adx, pdi, mdi = indicators(d)
     rsi_now, adx_now, pdi_now, mdi_now = [float(s.iloc[-1]) for s in (rsi, adx, pdi, mdi)]
-    rsi_ok = bool(np.isfinite(rsi_now) and rsi_now>50 and rsi_now>float(rsi.shift(3).iloc[-1]))
+    rsi_rising = bool(np.isfinite(rsi_now) and rsi_now>float(rsi.shift(3).iloc[-1]))
+    rsi_ok = bool(np.isfinite(rsi_now) and rsi_now>50)
     adx_rising = bool(np.isfinite(adx_now) and adx_now>float(adx.shift(3).iloc[-1]))
     adx_ok = bool(np.isfinite(adx_now) and adx_now>=20 and pdi_now>mdi_now)
     trend_ok = bool(price>avg and slope>0 and strength>0)
@@ -152,7 +153,7 @@ def analyze(sym, w, d, benchmark, weeks, ext, sata_window, ema_window):
         f'Cruce SATA >6 (últimas {sata_window} semanas)':sata_recent,
         f'Cruce EMA 21/50 (últimas {ema_window} sesiones)':ema_recent,
         'ADX(10/11) >=20 y +DI > -DI':adx_ok,
-        'RSI >50 y aumentando (3 sesiones)':rsi_ok,
+        'RSI 14 >50':rsi_ok,
         'Tendencia semanal favorable (MM30 y Mansfield)':trend_ok,
     }
     early_recent = all(early_checks.values())
@@ -210,7 +211,7 @@ def analyze(sym, w, d, benchmark, weeks, ext, sata_window, ema_window):
         'MM30 USD':round(avg,2), 'Pendiente MM30 %':round(slope,2),
         'Volumen / promedio':round(volratio,2), 'Resistencia USD':round(resistance,2),
         'EMA 21 USD':round(float(ema21.iloc[-1]),2), 'EMA 50 USD':round(float(ema50.iloc[-1]),2),
-        'RSI 14 diario':round(rsi_now,2), 'ADX 10/11 diario':round(adx_now,2),
+        'RSI 14 diario':round(rsi_now,2), 'RSI aumentando frente a 3 sesiones':rsi_rising, 'ADX 10/11 diario':round(adx_now,2),
         '+DI 11':round(pdi_now,2), '-DI 11':round(mdi_now,2),
         'ADX aumentando frente a 3 sesiones':adx_rising, 'ADX nivel tendencia >=35':bool(adx_now>=35),
         'Semanas desde cruce SATA':sata_age, 'Sesiones desde cruce EMA alcista':up_age,
@@ -379,7 +380,7 @@ else:
                 st.warning('🟡 Configuración alcista vigente: EMA 21/50 sigue alcista, pero el cruce no es reciente. Esto NO es una nueva señal de entrada.')
             st.write(f"**EMA 21/50:** {'🟢 Cruce reciente' if detail['Cruce EMA vigente y reciente'] else ('🟡 Alcista vigente' if detail['EMA alcista vigente'] else '🔴 Sin cruce alcista vigente')} | Sesiones desde cruce alcista: {detail['Sesiones desde último cruce EMA alcista'] if detail['Sesiones desde último cruce EMA alcista'] is not None else 'No detectado'}")
             st.dataframe(pd.DataFrame([{'Criterio':k,'Estado':'✅ Cumple' if v else '❌ Pendiente'} for k,v in detail['Criterios EMA vigente'].items()]), use_container_width=True, hide_index=True)
-            st.caption('ADX 10/11: mínimo 20 y +DI sobre -DI; el aumento a 3 sesiones se informa por separado. Nivel 35 es referencia, no condición obligatoria. Se distingue señal temprana reciente de alineación alcista vigente. Solo la primera es una nueva señal; la segunda es seguimiento. No se exige ruptura ni volumen 1,5. MM30 sigue siendo advertencia de riesgo.')
+            st.caption('ADX 10/11: mínimo 20 y +DI sobre -DI; el aumento a 3 sesiones se informa por separado. Nivel 35 es referencia, no condición obligatoria. RSI >50 es obligatorio; su aumento se informa por separado. Se distingue señal temprana reciente de alineación alcista vigente. Solo la primera es una nueva señal; la segunda es seguimiento. No se exige ruptura ni volumen 1,5. MM30 sigue siendo advertencia de riesgo.')
             st.subheader('📅 Primera alineación histórica de los cinco criterios')
             st.caption('Se reconstruye cada cierre diario con la última semana terminada, sin utilizar velas posteriores. Alineación: SATA reciente + EMA alcista vigente + ADX + RSI + tendencia. Una alineación vigente no equivale a una recomendación de compra.')
             history, state, first_date, last_event = alignment_history(sym, daily[sym], daily['SPY'], lookback, extension, sata_window, ema_window)
